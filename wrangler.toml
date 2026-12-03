@@ -1,0 +1,24 @@
+name = "tindera"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "tindera"
+database_id = "PASTE_DATABASE_ID_HERE"   # from: npx wrangler d1 create tindera
+
+[vars]
+LLM_PROVIDER = "gemini"        # gemini (free key) | openai (any OpenAI-compatible API) | claude (paid)
+# LLM_MODEL = "gemini-flash-latest"            # optional; default per provider
+# LLM_BASE_URL = "https://api.groq.com/openai/v1"   # only for LLM_PROVIDER = "openai"
+GRAPH_API_VERSION = "v26.0"
+
+# Secrets (set with: npx wrangler secret put NAME). Never put them in this file:
+#   GEMINI_API_KEY      - free at aistudio.google.com > Get API key   (for LLM_PROVIDER = gemini)
+#   LLM_API_KEY         - for LLM_PROVIDER = openai
+#   ANTHROPIC_API_KEY   - for LLM_PROVIDER = claude
+#   META_APP_SECRET     - Meta app > App settings > Basic
+#   META_VERIFY_TOKEN   - any random string you invent; paste the same one in the Meta webhook setup
+#   ADMIN_KEY           - any long random string; protects the /admin orders page
+#   PAGE_TOKEN_<PAGEID> - one per Facebook Page, e.g. PAGE_TOKEN_1234567890
+#   TELEGRAM_BOT_TOKEN  - optional, for owner alerts

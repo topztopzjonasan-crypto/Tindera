@@ -1,0 +1,6 @@
+# Copy to .dev.vars for `npm run dev` (never commit .dev.vars)
+GEMINI_API_KEY=
+META_APP_SECRET=
+META_VERIFY_TOKEN=
+ADMIN_KEY=
+PAGE_TOKEN_000000000000000=
