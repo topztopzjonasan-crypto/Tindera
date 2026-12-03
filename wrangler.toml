@@ -9,7 +9,8 @@ database_id = "PASTE_DATABASE_ID_HERE"   # from: npx wrangler d1 create tindera
 
 [vars]
 LLM_PROVIDER = "gemini"        # gemini (free key) | openai (any OpenAI-compatible API) | claude (paid)
-# LLM_MODEL = "gemini-flash-latest"            # optional; default per provider
+# LLM_MODEL = "gemini-2.5-flash"              # optional; default per provider
+# LLM_FALLBACK_MODELS = "gemini-2.5-flash-lite,gemini-flash-latest"   # tried in order when a model is busy (503) or rate-limited (429)
 # LLM_BASE_URL = "https://api.groq.com/openai/v1"   # only for LLM_PROVIDER = "openai"
 GRAPH_API_VERSION = "v26.0"
 

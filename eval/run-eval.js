@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Live persona check against the real model. Free with a Gemini key.
-// Usage:  GEMINI_API_KEY=... node eval/run-eval.js [tenant-slug]
+// Usage:  GEMINI_API_KEY=... node eval/run-eval.js [tenant-slug]   (EVAL_DELAY_MS=12000 paces calls for free tiers)
 //   (or LLM_PROVIDER=claude ANTHROPIC_API_KEY=..., or LLM_PROVIDER=openai LLM_BASE_URL=... LLM_MODEL=... LLM_API_KEY=...)
 // Uses an in-memory store and a fake Messenger, so nothing reaches the real Page.
 // Checks the SHAPE of replies (po, one question, no invented prices, honesty, handoff),
@@ -73,6 +73,7 @@ for (const sc of scenarios) {
   console.log(`\n=== ${sc.name} ===`);
   let i = 0;
   for (const [text, want = []] of sc.turns) {
+    if (process.env.EVAL_DELAY_MS) await new Promise((res) => setTimeout(res, Number(process.env.EVAL_DELAY_MS)));
     const r = await handleEvent({ kind: 'message', pageId: tenant.pageId, psid: `eval-${sc.name}`, mid: `${sc.name}-${i++}`, text, images: [] }, tenant, deps);
     for (const c of r.toolCalls || []) tools.push(c.name);
     console.log(`  customer: ${text}\n  bot:      ${(r.text || `(${r.action})`).replace(/\n/g, '\n            ')}`);

@@ -30,11 +30,14 @@ export class AnthropicClient {
 
 // ---------- Any OpenAI-compatible API (Gemini free tier, Groq, OpenRouter, Cloudflare Workers AI, Ollama...) ----------
 export class OpenAICompatClient {
-  constructor({ apiKey, baseUrl, model, fetchImpl = fetch, timeoutMs = 25000, extraBody = {}, inlineImages = true, maxTokensFloor = 0 }) {
+  constructor({ apiKey, baseUrl, model, fallbackModels = [], fetchImpl = fetch, timeoutMs = 24000, extraBody = {}, inlineImages = true, maxTokensFloor = 0, now = Date.now }) {
     if (!baseUrl) throw new Error('OpenAICompatClient needs a baseUrl');
     this.apiKey = apiKey;
     this.baseUrl = baseUrl.replace(/\/+$/, '');
     this.model = model;
+    // Free tiers are often busy (503) or rate-limited (429) per model: try these next, in order.
+    this.fallbackModels = fallbackModels.filter((m) => m && m !== model);
+    this.now = now;
     this.fetch = fetchImpl;
     this.timeoutMs = timeoutMs;
     this.extraBody = extraBody;
@@ -43,24 +46,46 @@ export class OpenAICompatClient {
   }
 
   async create({ system, messages, tools, maxTokens = 600 }) {
-    const body = {
-      model: this.model,
+    const base = {
       max_tokens: Math.max(maxTokens, this.maxTokensFloor),
       messages: await toOpenAIMessages(system, messages, { inlineImages: this.inlineImages, fetchImpl: this.fetch }),
       ...this.extraBody,
     };
     if (tools?.length) {
-      body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } }));
-      body.tool_choice = 'auto';
+      base.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } }));
+      base.tool_choice = 'auto';
     }
     const headers = { 'content-type': 'application/json' };
     if (this.apiKey) headers.authorization = `Bearer ${this.apiKey}`;
-    const res = await this.fetch(`${this.baseUrl}/chat/completions`, {
-      method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(this.timeoutMs),
-    });
-    if (!res.ok) throw await apiError(`LLM API (${this.model})`, res);
-    return fromOpenAIResponse(await res.json());
+
+    // Whole call must fit in the Worker's time budget, so all attempts share one deadline.
+    const deadline = this.now() + this.timeoutMs;
+    const models = [this.model, ...this.fallbackModels];
+    let lastErr;
+    for (const model of models) {
+      const left = deadline - this.now();
+      if (left < 2000) break;
+      try {
+        const res = await this.fetch(`${this.baseUrl}/chat/completions`, {
+          method: 'POST', headers, body: JSON.stringify({ model, ...base }), signal: AbortSignal.timeout(left),
+        });
+        if (res.ok) return fromOpenAIResponse(await res.json());
+        lastErr = await apiError(`LLM API (${model})`, res);
+      } catch (e) {
+        lastErr = e;
+        if (!isRetryable(e)) throw e;
+        continue;
+      }
+      if (!isRetryable(lastErr)) throw lastErr;
+    }
+    throw lastErr || new Error('LLM API: out of time');
   }
+}
+
+// Busy, rate-limited, server error or timeout: worth trying the next model.
+function isRetryable(e) {
+  if (e?.status) return e.status === 429 || e.status >= 500;
+  return e?.name === 'TimeoutError' || e?.name === 'AbortError' || e instanceof TypeError;
 }
 
 // Claude-style system + messages -> OpenAI chat messages.
@@ -147,7 +172,10 @@ async function apiError(label, res) {
 // ---------- Pick a client from environment variables ----------
 // LLM_PROVIDER = gemini (default, free tier) | openai (any OpenAI-compatible URL) | claude
 export const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai';
-export const DEFAULT_GEMINI_MODEL = 'gemini-flash-latest';
+export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_GEMINI_FALLBACKS = 'gemini-2.5-flash-lite,gemini-flash-latest';
+
+const splitList = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
 
 export function makeLLM(env, fetchImpl = fetch) {
   const provider = (env.LLM_PROVIDER || (env.ANTHROPIC_API_KEY && !env.GEMINI_API_KEY ? 'claude' : 'gemini')).toLowerCase();
@@ -158,12 +186,13 @@ export function makeLLM(env, fetchImpl = fetch) {
   if (provider === 'openai' || provider === 'openai-compatible') {
     if (!env.LLM_BASE_URL) throw new Error('LLM_PROVIDER=openai needs LLM_BASE_URL (and usually the LLM_API_KEY secret)');
     if (!env.LLM_MODEL) throw new Error('LLM_PROVIDER=openai needs LLM_MODEL');
-    return new OpenAICompatClient({ apiKey: env.LLM_API_KEY, baseUrl: env.LLM_BASE_URL, model: env.LLM_MODEL, fetchImpl });
+    return new OpenAICompatClient({ apiKey: env.LLM_API_KEY, baseUrl: env.LLM_BASE_URL, model: env.LLM_MODEL, fallbackModels: splitList(env.LLM_FALLBACK_MODELS), fetchImpl });
   }
   if (provider === 'gemini') {
     if (!env.GEMINI_API_KEY) throw new Error('LLM_PROVIDER=gemini needs the GEMINI_API_KEY secret (free at aistudio.google.com)');
     return new OpenAICompatClient({
       apiKey: env.GEMINI_API_KEY, baseUrl: GEMINI_BASE_URL, model: env.LLM_MODEL || DEFAULT_GEMINI_MODEL, fetchImpl, maxTokensFloor: 4096,
+      fallbackModels: splitList(env.LLM_FALLBACK_MODELS ?? DEFAULT_GEMINI_FALLBACKS),
       extraBody: env.LLM_REASONING_EFFORT ? { reasoning_effort: env.LLM_REASONING_EFFORT } : { reasoning_effort: 'low' },
     });
   }

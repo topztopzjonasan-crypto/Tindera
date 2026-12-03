@@ -104,3 +104,28 @@ test('tool schemas avoid union types so every provider accepts them', () => {
   const json = JSON.stringify(toolDefinitions({ ...demo, catalog: new Array(300).fill({ name: 'x' }) }));
   assert.ok(!/"type":\[/.test(json));
 });
+
+test('OpenAICompatClient: busy or rate-limited model falls through to the next one', async () => {
+  const f = fakeFetch([
+    () => new Response('{"error":"high demand"}', { status: 503 }),
+    () => new Response('{"error":"quota"}', { status: 429 }),
+    { choices: [{ message: { content: 'Hello po!' } }] },
+  ]);
+  const llm = new OpenAICompatClient({ apiKey: 'K', baseUrl: 'https://x', model: 'a', fallbackModels: ['b', 'a', 'c'], fetchImpl: f });
+  const r = await llm.create({ system: [], messages: [{ role: 'user', content: 'hi' }] });
+  assert.equal(r.content[0].text, 'Hello po!');
+  assert.deepEqual(f.calls.map((c) => c.body.model), ['a', 'b', 'c']);
+});
+
+test('OpenAICompatClient: a bad request is not retried on other models', async () => {
+  const f = fakeFetch([() => new Response('{"error":"bad"}', { status: 400 })]);
+  const llm = new OpenAICompatClient({ apiKey: 'K', baseUrl: 'https://x', model: 'a', fallbackModels: ['b'], fetchImpl: f });
+  await assert.rejects(llm.create({ system: [], messages: [{ role: 'user', content: 'hi' }] }), (e) => e.status === 400);
+  assert.equal(f.calls.length, 1);
+});
+
+test('makeLLM: Gemini gets fallback models by default, overridable', () => {
+  assert.deepEqual(makeLLM({ GEMINI_API_KEY: 'k' }).fallbackModels, ['gemini-2.5-flash-lite', 'gemini-flash-latest']);
+  assert.deepEqual(makeLLM({ GEMINI_API_KEY: 'k', LLM_FALLBACK_MODELS: '' }).fallbackModels, []);
+  assert.equal(makeLLM({ GEMINI_API_KEY: 'k', LLM_MODEL: 'x' }).model, 'x');
+});

@@ -73,9 +73,9 @@ Set `LLM_PROVIDER` in `wrangler.toml`:
 | `openai` | Any OpenAI-compatible API: Groq, OpenRouter, Cloudflare Workers AI, a paid OpenAI key... | `LLM_BASE_URL`, `LLM_MODEL`, secret `LLM_API_KEY` |
 | `claude` | Paid (cents per day for a small shop) | secret `ANTHROPIC_API_KEY` |
 
-`LLM_MODEL` overrides the default model for any provider.
+`LLM_MODEL` overrides the default model for any provider. `LLM_FALLBACK_MODELS` (comma-separated) lists models to try when the first one is busy or rate-limited; with Gemini it defaults to `gemini-2.5-flash-lite,gemini-flash-latest`, and each model has its own free quota.
 
-**Know the free-tier trade-offs.** Free tiers have daily request limits, and when one is hit the bot sends a polite "babalikan po kayo ng team" message and alerts you, so no customer is left on read. Google's terms say free-tier Gemini content may be used to improve their products; for shops that care about that, switch to a paid tier or another provider. Check current limits in Google AI Studio.
+**Know the free-tier trade-offs.** Free tiers have per-minute and daily request limits and are sometimes busy, and when one is hit the bot sends a polite "babalikan po kayo ng team" message and alerts you, so no customer is left on read. Google's terms say free-tier Gemini content may be used to improve their products; for shops that care about that, switch to a paid tier or another provider. Check current limits in Google AI Studio.
 
 ## Files
 
